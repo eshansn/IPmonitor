@@ -29,6 +29,7 @@ public sealed class DeviceViewModel : INotifyPropertyChanged
     public long? ResponseMilliseconds => _state.ResponseMilliseconds;
     public DateTimeOffset? LastChecked => _state.LastChecked;
     public DateTimeOffset? LastSuccess => _state.LastSuccessfulResponse;
+    public DateTimeOffset? StatusSince => _state.StatusSince;
     public string ResponseText => _state.ResponseMilliseconds is long ms ? $"{ms} ms" : "—";
     public string LastCheckedText => FormatTime(_state.LastChecked);
     public string LastSuccessText => FormatTime(_state.LastSuccessfulResponse);
@@ -56,10 +57,10 @@ public sealed class DeviceViewModel : INotifyPropertyChanged
         _state.Reset(config.IsEnabled);
     }
 
-    public StatusChange Record(PingResult result, int threshold)
+    public StatusChange Record(PingResult result, int threshold, int recoveryThreshold = 1)
     {
         if (!IsEnabled) return StatusChange.None;
-        var change = _state.Record(result.Succeeded, result.ElapsedMilliseconds, result.CheckedAt, threshold);
+        var change = _state.Record(result.Succeeded, result.ElapsedMilliseconds, result.CheckedAt, threshold, recoveryThreshold);
         Refresh();
         return change;
     }
@@ -94,6 +95,12 @@ public sealed class DeviceViewModel : INotifyPropertyChanged
         OnPropertyChanged(nameof(ResponseText));
         OnPropertyChanged(nameof(LastCheckedText));
         OnPropertyChanged(nameof(LastSuccessText));
+    }
+
+    public void ResetForMonitoring(bool running)
+    {
+        _state.Reset(running && IsEnabled);
+        Refresh();
     }
 
     private static string FormatTime(DateTimeOffset? value) => value?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss") ?? "—";

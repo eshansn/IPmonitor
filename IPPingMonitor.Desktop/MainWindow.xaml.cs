@@ -16,6 +16,7 @@ public partial class MainWindow : Window, IMonitorDialogs
     private readonly System.Drawing.Icon _appIcon;
     private bool _exiting;
     private bool _initialStartDone;
+    private DeviceAnalyticsView? _analytics;
 
     public MainWindow()
     {
@@ -32,6 +33,7 @@ public partial class MainWindow : Window, IMonitorDialogs
         }
         _audio = new AudioService(store, () => config.Settings, () => config.IsMuted);
         _viewModel = new MainViewModel(store, config, this, _audio);
+        _viewModel.AnalyticsRequested += OpenAnalytics;
         DataContext = _viewModel;
 
         var menu = new Forms.ContextMenuStrip
@@ -86,6 +88,42 @@ public partial class MainWindow : Window, IMonitorDialogs
         }
     }
 
+    private void DevicesGrid_MouseDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        var element = e.OriginalSource as DependencyObject;
+        while (element is not null && element is not DataGridRow && element is not System.Windows.Controls.CheckBox)
+            element = VisualTreeHelper.GetParent(element);
+        if (element is DataGridRow row && row.Item is DeviceViewModel device)
+        {
+            _viewModel.SelectedDevice = device;
+            OpenAnalytics(device);
+            e.Handled = true;
+        }
+    }
+
+    private void OpenAnalytics(DeviceViewModel device)
+    {
+        CloseAnalytics();
+        _analytics = new DeviceAnalyticsView(_viewModel, device);
+        _analytics.BackRequested += CloseAnalytics;
+        AnalyticsHost.Content = _analytics;
+        AnalyticsHost.Visibility = Visibility.Visible;
+        DashboardRoot.Visibility = Visibility.Collapsed;
+    }
+
+    private void CloseAnalytics()
+    {
+        if (_analytics is not null)
+        {
+            _analytics.BackRequested -= CloseAnalytics;
+            _analytics.Dispose();
+            _analytics = null;
+        }
+        AnalyticsHost.Content = null;
+        AnalyticsHost.Visibility = Visibility.Collapsed;
+        DashboardRoot.Visibility = Visibility.Visible;
+    }
+
     private void OnClosing(object? sender, CancelEventArgs e)
     {
         if (_exiting) return;
@@ -97,6 +135,8 @@ public partial class MainWindow : Window, IMonitorDialogs
     {
         if (_exiting) return;
         _exiting = true;
+        CloseAnalytics();
+        _viewModel.AnalyticsRequested -= OpenAnalytics;
         await _viewModel.DisposeAsync();
         _tray.Visible = false;
         _tray.ContextMenuStrip?.Dispose();

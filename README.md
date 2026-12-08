@@ -11,10 +11,14 @@ A small, independent Windows desktop utility for watching IPv4 or IPv6 addresses
 - A device becomes **Offline** after three consecutive failures by default. One successful response marks it **Online** again. Change the interval, timeout, and failure threshold in Settings.
 - Offline sounds play when a device reaches its failure threshold, including an initially unreachable device. Set a repeat interval in Settings for reminders during a continuing outage. Recovery sounds are optional. Mute is available in the window and tray menu.
 - Minimize or close the window to keep monitoring in the system tray. Double-click the tray icon to restore it, or choose **Exit** in its menu to stop monitoring and quit.
+- Double-click a device row, or right-click it and choose **View Analytics**, to see historical availability, latency, outages, and events. Use **Back** to return to the dashboard. Monitoring continues while analytics is open.
+- Choose a preset or custom date range to update every chart and summary. Search, sort, and page through events, and export the selected range as a summary, event log, or ping CSV.
 
 Configuration is saved to `%LOCALAPPDATA%\IP Ping Monitor\config.json`. Selected WAV and MP3 paths are saved as selected; the original files are not copied or changed, so keep them at those paths. A blank sound path uses a built-in tone generated in the local application data directory. Playback errors and output warnings are recorded in `%LOCALAPPDATA%\IP Ping Monitor\audio.log`. The Settings preview reports when Windows output is muted or its volume is zero.
 
 The WPF interface uses a shared dark theme in `IPPingMonitor.Desktop/Theme.xaml`. Inter and JetBrains Mono are bundled in `IPPingMonitor.Desktop/Assets/Fonts`, with their Open Font License files alongside them. The font files come from the [Inter 4.1 release](https://github.com/rsms/inter/releases/tag/v4.1) and the [JetBrains Mono repository](https://github.com/JetBrains/JetBrainsMono).
+
+Historical pings, status periods, and events are stored in `%LOCALAPPDATA%\IP Ping Monitor\history.db`. Confirmed online and offline periods determine uptime; paused, checking, and time after an unexpected shutdown remain unknown. Settings offer 30, 90, 180, or 365 days of history retention (90 by default), plus separate failure and recovery thresholds.
 
 ## Build and test
 

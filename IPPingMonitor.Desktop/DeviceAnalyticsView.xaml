@@ -1,0 +1,136 @@
+<UserControl x:Class="IPPingMonitor.Desktop.DeviceAnalyticsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="{StaticResource BackgroundBrush}">
+    <Grid Margin="24" Background="{StaticResource BackgroundBrush}">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <Grid Margin="0,0,0,16">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Button Content="←  Back" Click="Back_Click" Margin="0,0,16,0" VerticalAlignment="Center"/>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                <TextBlock x:Name="TitleText" Style="{StaticResource PageTitle}" TextTrimming="CharacterEllipsis"/>
+                <TextBlock x:Name="SubtitleText" Style="{StaticResource MutedText}" FontFamily="{StaticResource MonoFont}" TextTrimming="CharacterEllipsis" Margin="0,3,0,0"/>
+            </StackPanel>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <ComboBox x:Name="ExportKind" Width="148" Margin="0,0,8,0"/>
+                <Button Content="Export CSV" Click="Export_Click" Style="{StaticResource PrimaryButton}"/>
+            </StackPanel>
+        </Grid>
+        <Border Grid.Row="1" Style="{StaticResource Card}" Margin="0,0,0,16" Padding="12">
+            <WrapPanel VerticalAlignment="Center">
+                <TextBlock Text="DATE RANGE" Style="{StaticResource MetricLabel}" VerticalAlignment="Center" Margin="4,0,12,0"/>
+                <ComboBox x:Name="RangeInput" Width="156" SelectionChanged="Range_Changed" Margin="0,0,12,0"/>
+                <StackPanel x:Name="CustomInputs" Orientation="Horizontal" Visibility="Collapsed" VerticalAlignment="Center">
+                    <TextBox x:Name="FromInput" Width="154" Margin="0,0,8,0" ToolTip="Start: yyyy-MM-dd HH:mm"/>
+                    <TextBlock Text="to" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <TextBox x:Name="ToInput" Width="154" Margin="0,0,8,0" ToolTip="End: yyyy-MM-dd HH:mm"/>
+                    <Button Content="Apply" Click="ApplyCustom_Click" Margin="0,0,8,0"/>
+                </StackPanel>
+                <TextBlock x:Name="RangeCaption" Style="{StaticResource MutedText}" VerticalAlignment="Center" Margin="4,0,0,0"/>
+            </WrapPanel>
+        </Border>
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel Margin="0,0,10,16">
+                <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                    <StackPanel>
+                        <TextBlock Text="Device overview" Style="{StaticResource SectionTitle}" Margin="0,0,0,12"/>
+                        <WrapPanel x:Name="OverviewPanel"/>
+                    </StackPanel>
+                </Border>
+
+                <TextBlock Text="Availability and performance" Style="{StaticResource SectionTitle}" Margin="0,0,0,12"/>
+                <WrapPanel x:Name="MetricPanel" Margin="0,0,0,8"/>
+
+                <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                    <StackPanel>
+                        <TextBlock Text="Availability" Style="{StaticResource SectionTitle}"/>
+                        <TextBlock Text="Confirmed online and offline time; grey is unmonitored or unknown." Style="{StaticResource MutedText}" Margin="0,4,0,12"/>
+                        <Grid Height="206">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="220"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <Grid Grid.Column="0" Width="200" Height="200">
+                                <Canvas x:Name="DoughnutCanvas" Width="200" Height="200"/>
+                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False">
+                                    <TextBlock x:Name="DoughnutPercent" FontSize="24" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                                    <TextBlock Text="UPTIME" Style="{StaticResource MetricLabel}" HorizontalAlignment="Center"/>
+                                </StackPanel>
+                            </Grid>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock x:Name="OnlineLegend" Foreground="{StaticResource OnlineBrush}" Margin="0,0,0,12"/>
+                                <TextBlock x:Name="OfflineLegend" Foreground="{StaticResource OfflineBrush}" Margin="0,0,0,12"/>
+                                <TextBlock x:Name="UnknownLegend" Foreground="{StaticResource SecondaryTextBrush}"/>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                    <StackPanel>
+                        <TextBlock Text="Response time" Style="{StaticResource SectionTitle}"/>
+                        <TextBlock Text="Hover over a point for the exact ping. Gaps indicate failed checks." Style="{StaticResource MutedText}" Margin="0,4,0,12"/>
+                        <Canvas x:Name="ResponseCanvas" Height="230" SizeChanged="Chart_SizeChanged" ClipToBounds="True"/>
+                        <TextBlock x:Name="ResponseEmpty" Text="No successful ping measurements in this range." Style="{StaticResource MutedText}" Visibility="Collapsed" Margin="0,8,0,0"/>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                    <StackPanel>
+                        <TextBlock Text="Availability timeline" Style="{StaticResource SectionTitle}"/>
+                        <TextBlock Text="Hover over a segment for its start, end, and duration." Style="{StaticResource MutedText}" Margin="0,4,0,12"/>
+                        <Canvas x:Name="TimelineCanvas" Height="52" SizeChanged="Chart_SizeChanged" ClipToBounds="True"/>
+                        <Grid Margin="0,7,0,0"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="TimelineStart" Style="{StaticResource MutedText}" FontFamily="{StaticResource MonoFont}"/>
+                            <TextBlock x:Name="TimelineEnd" Grid.Column="1" Style="{StaticResource MutedText}" FontFamily="{StaticResource MonoFont}" TextAlignment="Right"/>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                    <StackPanel>
+                        <TextBlock Text="Daily uptime" Style="{StaticResource SectionTitle}"/>
+                        <TextBlock Text="Days without confirmed monitoring are shown in grey." Style="{StaticResource MutedText}" Margin="0,4,0,12"/>
+                        <Canvas x:Name="DailyCanvas" Height="180" SizeChanged="Chart_SizeChanged" ClipToBounds="True"/>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource Card}" Margin="0,0,0,16">
+                    <StackPanel>
+                        <TextBlock Text="Outage frequency" Style="{StaticResource SectionTitle}"/>
+                        <TextBlock x:Name="FrequencyCaption" Style="{StaticResource MutedText}" Margin="0,4,0,12"/>
+                        <Canvas x:Name="FrequencyCanvas" Height="170" SizeChanged="Chart_SizeChanged" ClipToBounds="True"/>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource Card}">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,12">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <StackPanel><TextBlock Text="Historical events" Style="{StaticResource SectionTitle}"/>
+                                <TextBlock x:Name="EventCaption" Style="{StaticResource MutedText}" Margin="0,4,0,0"/></StackPanel>
+                            <TextBox x:Name="EventSearch" Grid.Column="1" Width="220" Tag="Search events" TextChanged="EventSearch_Changed"/>
+                        </Grid>
+                        <DataGrid x:Name="EventsGrid" Height="330" CanUserSortColumns="True" SelectionUnit="FullRow" Sorting="EventsGrid_Sorting">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="TIME" Binding="{Binding Time}" Width="160" ElementStyle="{StaticResource MonoCellText}"/>
+                                <DataGridTemplateColumn Header="EVENT" Width="170" SortMemberPath="Type"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+                                    <StackPanel Orientation="Horizontal" Margin="16,0"><Ellipse Width="8" Height="8" Fill="{Binding StatusBrush}" Margin="0,0,8,0" VerticalAlignment="Center"/><TextBlock Text="{Binding Type}" VerticalAlignment="Center"/></StackPanel>
+                                </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                <DataGridTextColumn Header="FROM" Binding="{Binding PreviousStatus}" Width="100" ElementStyle="{StaticResource BodyCellText}"/>
+                                <DataGridTextColumn Header="TO" Binding="{Binding NewStatus}" Width="100" ElementStyle="{StaticResource BodyCellText}"/>
+                                <DataGridTextColumn Header="OUTAGE" Binding="{Binding Duration}" Width="120" ElementStyle="{StaticResource MonoCellText}"/>
+                                <DataGridTextColumn Header="DETAILS" Binding="{Binding Reason}" Width="*" MinWidth="170" ElementStyle="{StaticResource BodyCellText}"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <TextBlock x:Name="EventsEmpty" Text="No events in this range." Style="{StaticResource MutedText}" VerticalAlignment="Center"/>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                <Button x:Name="PreviousEventsButton" Content="Previous" Click="PreviousEvents_Click" Margin="0,0,8,0"/>
+                                <Button x:Name="NextEventsButton" Content="Next" Click="NextEvents_Click"/>
+                            </StackPanel>
+                        </Grid>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

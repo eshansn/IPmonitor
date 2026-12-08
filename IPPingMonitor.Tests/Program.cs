@@ -31,6 +31,15 @@ Check(state.Record(false, null, t0.AddSeconds(20), 3) == StatusChange.None, "Fur
 Check(state.LastSuccessfulResponse == t0 && state.ResponseMilliseconds is null, "Last success or failed latency is wrong.");
 Check(state.Record(true, 8, t0.AddSeconds(25), 3) == StatusChange.Recovered, "A successful ping must recover immediately.");
 Check(state.Status == DeviceStatus.Online && state.ConsecutiveFailures == 0, "Recovery did not reset state.");
+var gatedRecovery = new MonitorState();
+gatedRecovery.Record(false, null, t0, 1, 2);
+Check(gatedRecovery.Record(true, 5, t0.AddSeconds(1), 1, 2) == StatusChange.None &&
+      gatedRecovery.Status == DeviceStatus.Offline, "One success must not recover when the threshold is two.");
+Check(gatedRecovery.Record(false, null, t0.AddSeconds(2), 1, 2) == StatusChange.None,
+    "A failure during recovery must not repeat the outage event.");
+gatedRecovery.Record(true, 5, t0.AddSeconds(3), 1, 2);
+Check(gatedRecovery.Record(true, 4, t0.AddSeconds(4), 1, 2) == StatusChange.Recovered,
+    "The configured recovery threshold must restore service once.");
 state.Reset(false);
 Check(state.Status == DeviceStatus.Paused && state.ConsecutiveFailures == 0, "Disabling did not pause the device.");
 
@@ -56,7 +65,8 @@ try
     var config = new AppConfig
     {
         Devices = [new DeviceConfig { Name = "Router", Address = "192.0.2.1", IsEnabled = false }],
-        Settings = new MonitorSettings { IntervalSeconds = 7, FailureThreshold = 4, AlertRepeatSeconds = 120 },
+        Settings = new MonitorSettings { IntervalSeconds = 7, FailureThreshold = 4, RecoveryThreshold = 2,
+            HistoryRetentionDays = 180, AlertRepeatSeconds = 120 },
         IsMuted = true
     };
     store.Save(config);
@@ -64,6 +74,7 @@ try
     Check(loaded.Devices.Count == 1 && loaded.Devices[0].Name == "Router" && !loaded.Devices[0].IsEnabled,
         "Device configuration did not round trip.");
     Check(loaded.Settings.IntervalSeconds == 7 && loaded.Settings.FailureThreshold == 4
+          && loaded.Settings.RecoveryThreshold == 2 && loaded.Settings.HistoryRetentionDays == 180
           && loaded.Settings.AlertRepeatSeconds == 120 && loaded.IsMuted, "Settings did not round trip.");
 
     var textPath = Path.Combine(testDirectory, "ips.txt");
@@ -124,6 +135,8 @@ await using (var monitor = new PingMonitor(() => manyDevices, () => new MonitorS
 }
 
 Console.WriteLine("All monitoring and storage tests passed.");
+await HistoryTests.RunAsync();
+await UiSmokeTests.RunAsync();
 await AudioTests.RunAsync();
 
 sealed class DelayedProbe(TimeSpan delay) : IPingProbe

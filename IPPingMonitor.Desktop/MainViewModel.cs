@@ -27,13 +27,18 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
     private readonly IMonitorDialogs _dialogs;
     private readonly PingMonitor _monitor;
     private readonly AudioService _audio;
+    private readonly HistoryStore _history;
+    private readonly Dictionary<Guid, (bool Enabled, string Address, DeviceStatus Status)> _knownDevices = [];
     private readonly RelayCommand _editCommand;
     private readonly RelayCommand _removeCommand;
+    private readonly RelayCommand _analyticsCommand;
     private readonly RelayCommand _startCommand;
     private readonly RelayCommand _stopCommand;
     private readonly DispatcherTimer _summaryTimer;
     private DeviceViewModel? _selectedDevice;
     private bool _running;
+    private bool _stopping;
+    private Task? _stopTask;
     private bool _dashboardDirty;
     private string _searchText = "";
     private string _statusFilter = "All statuses";
@@ -95,6 +100,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
             OnPropertyChanged();
             _editCommand.Refresh();
             _removeCommand.Refresh();
+            _analyticsCommand.Refresh();
         }
     }
 
@@ -102,6 +108,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
     public ICommand ImportCommand { get; }
     public ICommand EditCommand => _editCommand;
     public ICommand RemoveCommand => _removeCommand;
+    public ICommand AnalyticsCommand => _analyticsCommand;
+    public HistoryStore History => _history;
+    public event Action<DeviceViewModel>? AnalyticsRequested;
+    public event Action<Guid>? DeviceUpdated;
     public ICommand StartCommand => _startCommand;
     public ICommand StopCommand => _stopCommand;
     public ICommand SettingsCommand { get; }
@@ -114,7 +124,14 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
         _dialogs = dialogs;
         _audio = audio;
         _audio.PlaybackFailed += OnAudioFailure;
-        foreach (var device in _config.Devices) Devices.Add(new DeviceViewModel(device, DeviceChanged));
+        foreach (var device in _config.Devices)
+        {
+            var view = new DeviceViewModel(device, DeviceChanged);
+            Devices.Add(view);
+            _knownDevices[view.Id] = (view.IsEnabled, view.Address, view.Status);
+        }
+        _history = new HistoryStore(store.DataDirectory, config.Settings.HistoryRetentionDays);
+        _history.WriteFailed += OnHistoryFailure;
         DeviceView = CollectionViewSource.GetDefaultView(Devices);
         DeviceView.Filter = item => item is DeviceViewModel device &&
             (string.IsNullOrWhiteSpace(SearchText) ||
@@ -128,7 +145,8 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
         ImportCommand = new RelayCommand(ImportDevices);
         _editCommand = new RelayCommand(EditDevice, () => SelectedDevice is not null);
         _removeCommand = new RelayCommand(RemoveDevice, () => SelectedDevice is not null);
-        _startCommand = new RelayCommand(StartMonitoring, () => !_running);
+        _analyticsCommand = new RelayCommand(() => { if (SelectedDevice is not null) AnalyticsRequested?.Invoke(SelectedDevice); }, () => SelectedDevice is not null);
+        _startCommand = new RelayCommand(StartMonitoring, () => !_running && !_stopping);
         _stopCommand = new RelayCommand(() => _ = StopMonitoringAsync(), () => _running);
         SettingsCommand = new RelayCommand(EditSettings);
         MuteCommand = new RelayCommand(ToggleMute);
@@ -147,19 +165,44 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
 
     public void StartMonitoring()
     {
-        if (_running) return;
+        if (_running || _stopping) return;
         _running = true;
+        foreach (var device in Devices.Where(d => d.IsEnabled))
+        {
+            var resumed = _knownDevices[device.Id].Status == DeviceStatus.Paused;
+            device.ResetForMonitoring(true);
+            _knownDevices[device.Id] = (true, device.Address, device.Status);
+            _history.BeginMonitoring(device.Config, resumed, DateTimeOffset.UtcNow);
+        }
         _monitor.Start();
         RefreshRunning();
     }
 
-    public async Task StopMonitoringAsync()
+    public Task StopMonitoringAsync()
     {
-        if (!_running) return;
+        if (_stopTask is { IsCompleted: false }) return _stopTask;
+        if (!_running) return Task.CompletedTask;
+        _stopTask = StopCoreAsync();
+        return _stopTask;
+    }
+
+    private async Task StopCoreAsync()
+    {
+        _stopping = true;
         _running = false;
         RefreshRunning();
-        _audio.StopAllIncidents();
-        await _monitor.StopAsync();
+        try
+        {
+            _audio.StopAllIncidents();
+            await _monitor.StopAsync();
+            foreach (var device in Devices.Where(d => d.IsEnabled))
+            {
+                _history.PauseMonitoring(device.Config, device.Status, DateTimeOffset.UtcNow);
+                device.ResetForMonitoring(false);
+                _knownDevices[device.Id] = (true, device.Address, DeviceStatus.Paused);
+            }
+        }
+        finally { _stopping = false; RefreshRunning(); }
     }
 
     private void RefreshRunning()
@@ -181,7 +224,11 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
         if (!_running) return;
         var device = Devices.FirstOrDefault(d => d.Id == result.DeviceId);
         if (device is null || !device.IsEnabled || !device.Address.Equals(result.Address, StringComparison.OrdinalIgnoreCase)) return;
-        var transition = device.Record(result, _config.Settings.FailureThreshold);
+        var previous = device.Status;
+        var transition = device.Record(result, _config.Settings.FailureThreshold, _config.Settings.RecoveryThreshold);
+        _history.RecordPing(result, previous, device.Status);
+        _knownDevices[device.Id] = (true, device.Address, device.Status);
+        DeviceUpdated?.Invoke(device.Id);
         _dashboardDirty = true;
 
         if (transition == StatusChange.Recovered)
@@ -200,7 +247,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
         var device = _dialogs.EditDevice(null);
         if (device is null || !ValidateDevice(device, null)) return;
         _config.Devices.Add(device);
-        Devices.Add(new DeviceViewModel(device, DeviceChanged));
+        var view = new DeviceViewModel(device, DeviceChanged);
+        Devices.Add(view);
+        _knownDevices[device.Id] = (view.IsEnabled, view.Address, view.Status);
+        if (_running && view.IsEnabled) _history.BeginMonitoring(device, false, DateTimeOffset.UtcNow);
         Save();
         RefreshDashboard();
     }
@@ -215,7 +265,10 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
             foreach (var device in result.Devices)
             {
                 _config.Devices.Add(device);
-                Devices.Add(new DeviceViewModel(device, DeviceChanged));
+                var view = new DeviceViewModel(device, DeviceChanged);
+                Devices.Add(view);
+                _knownDevices[device.Id] = (view.IsEnabled, view.Address, view.Status);
+                if (_running && view.IsEnabled) _history.BeginMonitoring(device, false, DateTimeOffset.UtcNow);
             }
             if (result.Devices.Count > 0)
             {
@@ -258,6 +311,9 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
     {
         if (SelectedDevice is null || !_dialogs.ConfirmRemoval(SelectedDevice.Name)) return;
         _audio.StopIncident(SelectedDevice.Id);
+        if (_running && SelectedDevice.IsEnabled)
+            _history.PauseMonitoring(SelectedDevice.Config, SelectedDevice.Status, DateTimeOffset.UtcNow);
+        _knownDevices.Remove(SelectedDevice.Id);
         _config.Devices.Remove(SelectedDevice.Config);
         Devices.Remove(SelectedDevice);
         SelectedDevice = null;
@@ -267,6 +323,17 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
 
     private void DeviceChanged()
     {
+        foreach (var device in Devices)
+        {
+            if (!_knownDevices.TryGetValue(device.Id, out var old)) continue;
+            var endpointChanged = !old.Address.Equals(device.Address, StringComparison.OrdinalIgnoreCase);
+            if (_running && old.Enabled && (!device.IsEnabled || endpointChanged))
+                _history.PauseMonitoring(new DeviceConfig { Id = device.Id, Address = old.Address }, old.Status, DateTimeOffset.UtcNow);
+            if (_running && device.IsEnabled && (!old.Enabled || endpointChanged))
+                _history.BeginMonitoring(device.Config, !endpointChanged && !old.Enabled, DateTimeOffset.UtcNow);
+            _knownDevices[device.Id] = (device.IsEnabled, device.Address, device.Status);
+            DeviceUpdated?.Invoke(device.Id);
+        }
         foreach (var device in Devices.Where(d => !d.IsEnabled || d.Status != DeviceStatus.Offline))
             _audio.StopIncident(device.Id);
         Save();
@@ -299,6 +366,7 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
         {
             edited.Normalize();
             _config.Settings = edited;
+            _history.SetRetentionDays(edited.HistoryRetentionDays);
             Save();
             _audio.SettingsChanged();
         }
@@ -323,10 +391,22 @@ public sealed class MainViewModel : INotifyPropertyChanged, IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _summaryTimer.Stop();
+        await StopMonitoringAsync();
         _monitor.PingCompleted -= OnPingCompleted;
         await _monitor.DisposeAsync();
+        _history.WriteFailed -= OnHistoryFailure;
+        await _history.DisposeAsync();
         _audio.PlaybackFailed -= OnAudioFailure;
         await _audio.DisposeAsync();
+    }
+
+    private bool _historyFailureShown;
+    private void OnHistoryFailure(string message)
+    {
+        if (_historyFailureShown) return;
+        _historyFailureShown = true;
+        var dispatcher = System.Windows.Application.Current.Dispatcher;
+        _ = dispatcher.BeginInvoke(() => _dialogs.ShowError($"Could not save monitoring history: {message}"));
     }
 
     private void OnAudioFailure(string message)

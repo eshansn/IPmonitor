@@ -18,6 +18,9 @@ public partial class SettingsWindow : Window
         IntervalInput.Text = settings.IntervalSeconds.ToString();
         TimeoutInput.Text = settings.TimeoutMilliseconds.ToString();
         ThresholdInput.Text = settings.FailureThreshold.ToString();
+        RecoveryThresholdInput.Text = settings.RecoveryThreshold.ToString();
+        RetentionInput.ItemsSource = new[] { 30, 90, 180, 365 };
+        RetentionInput.SelectedItem = settings.HistoryRetentionDays;
         SoundEnabledInput.IsChecked = settings.SoundEnabled;
         OfflinePathInput.Text = settings.OfflineSoundPath;
         RecoveryEnabledInput.IsChecked = settings.RecoverySoundEnabled;
@@ -63,10 +66,11 @@ public partial class SettingsWindow : Window
         if (!TryNumber(IntervalInput.Text, 1, 3600, out var interval)
             || !TryNumber(TimeoutInput.Text, 100, 60000, out var timeout)
             || !TryNumber(ThresholdInput.Text, 1, 20, out var threshold)
+            || !TryNumber(RecoveryThresholdInput.Text, 1, 20, out var recoveryThreshold)
             || !TryNumber(RepeatInput.Text, 0, 86400, out var repeat))
         {
             AppDialog.Show(this, "Invalid settings",
-                "Use: interval 1–3600 s, timeout 100–60000 ms, failures 1–20, repeat 0–86400 s.", DialogTone.Warning);
+                "Use: interval 1–3600 s, timeout 100–60000 ms, failures and successes 1–20, repeat 0–86400 s.", DialogTone.Warning);
             return;
         }
 
@@ -83,6 +87,8 @@ public partial class SettingsWindow : Window
             _settings.IntervalSeconds = interval;
             _settings.TimeoutMilliseconds = timeout;
             _settings.FailureThreshold = threshold;
+            _settings.RecoveryThreshold = recoveryThreshold;
+            _settings.HistoryRetentionDays = RetentionInput.SelectedItem is int retention ? retention : 90;
             _settings.SoundEnabled = SoundEnabledInput.IsChecked == true;
             _settings.OfflineSoundPath = offlinePath;
             _settings.RecoverySoundEnabled = RecoveryEnabledInput.IsChecked == true;

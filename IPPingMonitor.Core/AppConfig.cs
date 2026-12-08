@@ -22,6 +22,8 @@ public sealed class MonitorSettings
     public int IntervalSeconds { get; set; } = 5;
     public int TimeoutMilliseconds { get; set; } = 1000;
     public int FailureThreshold { get; set; } = 3;
+    public int RecoveryThreshold { get; set; } = 1;
+    public int HistoryRetentionDays { get; set; } = 90;
     public bool SoundEnabled { get; set; } = true;
     public string OfflineSoundPath { get; set; } = "";
     public string RecoverySoundPath { get; set; } = "";
@@ -36,6 +38,8 @@ public sealed class MonitorSettings
         IntervalSeconds = Math.Clamp(IntervalSeconds, 1, 3600);
         TimeoutMilliseconds = Math.Clamp(TimeoutMilliseconds, 100, 60000);
         FailureThreshold = Math.Clamp(FailureThreshold, 1, 20);
+        RecoveryThreshold = Math.Clamp(RecoveryThreshold, 1, 20);
+        if (HistoryRetentionDays is not (30 or 90 or 180 or 365)) HistoryRetentionDays = 90;
         AlertRepeatSeconds = Math.Clamp(AlertRepeatSeconds, 0, 86400);
         VolumePercent = Math.Clamp(VolumePercent, 0, 100);
         OfflineSoundPath ??= "";
@@ -62,6 +66,7 @@ public sealed class ConfigStore
         config.Settings ??= new MonitorSettings();
         config.Settings.Normalize();
         config.Devices = config.Devices.Where(d => d is not null).ToList();
+        foreach (var device in config.Devices.Where(d => d.Id == Guid.Empty)) device.Id = Guid.NewGuid();
         return config;
     }
 

@@ -4,26 +4,42 @@ using System.Net.NetworkInformation;
 
 namespace IPPingMonitor.Core;
 
-public readonly record struct PingResult(Guid DeviceId, string Address, bool Succeeded, long? ElapsedMilliseconds, DateTimeOffset CheckedAt);
+public readonly record struct PingResult(Guid DeviceId, string Address, bool Succeeded, long? ElapsedMilliseconds, DateTimeOffset CheckedAt,
+    bool TimedOut = false, string? FailureReason = null);
+
+public readonly record struct ProbeResult(bool Succeeded, long? ElapsedMilliseconds, bool TimedOut, string? FailureReason);
+
+public interface IDetailedPingProbe : IPingProbe
+{
+    Task<ProbeResult> PingDetailedAsync(string address, int timeoutMilliseconds, CancellationToken cancellationToken);
+}
 
 public interface IPingProbe
 {
     Task<(bool Succeeded, long? ElapsedMilliseconds)> PingAsync(string address, int timeoutMilliseconds, CancellationToken cancellationToken);
 }
 
-public sealed class SystemPingProbe : IPingProbe
+public sealed class SystemPingProbe : IDetailedPingProbe
 {
     public async Task<(bool Succeeded, long? ElapsedMilliseconds)> PingAsync(string address, int timeoutMilliseconds, CancellationToken cancellationToken)
     {
-        if (!IPAddress.TryParse(address, out var ip)) return (false, null);
+        var result = await PingDetailedAsync(address, timeoutMilliseconds, cancellationToken);
+        return (result.Succeeded, result.ElapsedMilliseconds);
+    }
+
+    public async Task<ProbeResult> PingDetailedAsync(string address, int timeoutMilliseconds, CancellationToken cancellationToken)
+    {
+        if (!IPAddress.TryParse(address, out var ip)) return new(false, null, false, "Invalid IP address");
         using var ping = new Ping();
         try
         {
             var reply = await ping.SendPingAsync(ip, timeoutMilliseconds).WaitAsync(cancellationToken);
-            return reply.Status == IPStatus.Success ? (true, reply.RoundtripTime) : (false, null);
+            return reply.Status == IPStatus.Success
+                ? new(true, reply.RoundtripTime, false, null)
+                : new(false, null, reply.Status == IPStatus.TimedOut, reply.Status.ToString());
         }
-        catch (PingException) { return (false, null); }
-        catch (System.Net.Sockets.SocketException) { return (false, null); }
+        catch (PingException ex) { return new(false, null, false, ex.Message); }
+        catch (System.Net.Sockets.SocketException ex) { return new(false, null, false, ex.Message); }
     }
 }
 
@@ -88,15 +104,24 @@ public sealed class PingMonitor : IAsyncDisposable
         var address = device.Address;
         try
         {
-            (bool succeeded, long? elapsed) response;
-            try { response = await _probe.PingAsync(address, timeout, cancellationToken); }
+            ProbeResult response;
+            try
+            {
+                response = _probe is IDetailedPingProbe detailed
+                    ? await detailed.PingDetailedAsync(address, timeout, cancellationToken)
+                    : FromBasic(await _probe.PingAsync(address, timeout, cancellationToken));
+            }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return; }
-            catch (Exception) { response = (false, null); }
+            catch (Exception ex) { response = new(false, null, false, ex.Message); }
             if (!cancellationToken.IsCancellationRequested)
-                PingCompleted?.Invoke(new PingResult(device.Id, address, response.succeeded, response.elapsed, DateTimeOffset.Now));
+                PingCompleted?.Invoke(new PingResult(device.Id, address, response.Succeeded, response.ElapsedMilliseconds,
+                    DateTimeOffset.UtcNow, response.TimedOut, response.FailureReason));
         }
         finally { _concurrency.Release(); }
     }
+
+    private static ProbeResult FromBasic((bool Succeeded, long? ElapsedMilliseconds) result)
+        => new(result.Succeeded, result.ElapsedMilliseconds, false, null);
 
     public async ValueTask DisposeAsync()
     {

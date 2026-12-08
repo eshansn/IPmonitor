@@ -6,7 +6,7 @@
         Background="#0B1120" Foreground="{StaticResource PrimaryTextBrush}"
         UseLayoutRounding="True" SnapsToDevicePixels="True">
     <Grid Background="{StaticResource BackgroundBrush}" ClipToBounds="True">
-    <Grid Margin="24" Background="{StaticResource BackgroundBrush}">
+    <Grid x:Name="DashboardRoot" Margin="24" Background="{StaticResource BackgroundBrush}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
             <RowDefinition Height="Auto"/>
@@ -131,9 +131,11 @@
                 <Grid Grid.Row="2" MinHeight="0" ClipToBounds="True" Background="{StaticResource SurfaceBrush}">
                     <DataGrid ItemsSource="{Binding DeviceView}" SelectedItem="{Binding SelectedDevice, Mode=TwoWay}"
                               CanUserSortColumns="True" SelectionUnit="FullRow" AlternationCount="2"
+                              MouseDoubleClick="DevicesGrid_MouseDoubleClick"
                               PreviewMouseRightButtonDown="DevicesGrid_PreviewMouseRightButtonDown" MinHeight="0">
                         <DataGrid.ContextMenu>
                             <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                                <MenuItem Header="View Analytics" Command="{Binding AnalyticsCommand}"/>
                                 <MenuItem Header="Edit IP" Command="{Binding EditCommand}"/>
                                 <MenuItem Header="Remove IP" Command="{Binding RemoveCommand}"/>
                             </ContextMenu>
@@ -189,5 +191,6 @@
             </Button>
         </Grid>
     </Grid>
+    <ContentControl x:Name="AnalyticsHost" Visibility="Collapsed" Background="{StaticResource BackgroundBrush}" Panel.ZIndex="2"/>
     </Grid>
 </Window>

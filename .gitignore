@@ -1,6 +1,6 @@
 # .NET build and test output
 **/bin/
-**/bin_tests/
+**/bin_tests*/
 **/obj/
 **/TestResults/
 *.trx
