@@ -1,0 +1,29 @@
+# .NET build and test output
+**/bin/
+**/bin_tests/
+**/obj/
+**/TestResults/
+*.trx
+*.coverage
+*.coveragexml
+
+# Generated packages and releases
+dist/
+publish/
+release/
+release-*/
+
+# Local IDE and user settings
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.rsuser
+
+# Temporary and OS files
+*.log
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db

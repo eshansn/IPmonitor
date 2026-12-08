@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="IPPingMonitor.Core/IPPingMonitor.Core.csproj" />
+  <Project Path="IPPingMonitor.Desktop/IPPingMonitor.Desktop.csproj" />
+  <Project Path="IPPingMonitor.Tests/IPPingMonitor.Tests.csproj" />
+</Solution>
